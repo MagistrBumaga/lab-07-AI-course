@@ -28,3 +28,31 @@ The task is split into five named, non-overlapping subproblems:
 | **SP5: Synthesis** | `cmp_lecture`, `cmp_fee`, `budget_rows` | `results.json`, `JUSTIFICATION.md` | Part 5 validation flags any failed check, `FIXED_COST <= 0`, or incomplete `BUDGETS`. |
 
 **Data flow:**
+
+    SP1 (ShopParams, GAMMA, score_policy)
+      ├──► SP2a / SP2b / SP2c (produce candidate policies & resource counts)
+      │         │
+      │         ▼
+      ├──► SP3 (Baseline comparison at K=0 across 10 seeds)
+      │         │
+      │         ▼
+      └──► SP4 (Perturbed shop K>0 & matched day-budget runs)
+                │
+                ▼
+           SP5 (results.json ──► JUSTIFICATION.md)
+
+Each subproblem can be implemented independently from its input/output contract alone (e.g., `bellman_backup` only needs array shapes and the Bellman equation without knowing how `run_q_learning` works).
+
+## 3. Constraints, assumptions and the reason for the split
+
+- **Constraints:**
+  - *Cross-route fairness (`SP3`, `SP4`):* All three routes must be evaluated on the exact same `ShopParams`, `GAMMA = 0.95`, `SEEDS = (0..9)`, and `score_policy` oracle.
+  - *Algorithmic isolation (`SP2`):* `SP2a` may only simulate episodes; `SP2b` may read `p_next` and `reward` (0 environment steps); `SP2c` may only observe daily `(s, a, r, s')` transitions without reading `p_next`.
+  - *Process (`SP1`–`SP5`):* `DECOMPOSITION.md` must be committed before code edits; all numbers in `JUSTIFICATION.md` must come from notebook outputs / `results.json`.
+- **Assumptions:**
+  - *Stationary MDP (`SP1`, `SP2b`, `SP2c`):* Daily demand probabilities and prices do not drift over time.
+  - *Truncation, not termination (`SP2c`):* Resetting the 100-day episode in Q-learning is a calendar cutoff, so the final day still bootstraps $\gamma \max_{a'} Q(s', a')$.
+  - *Zero lead time (`SP1`):* Orders placed at the start of a day arrive immediately before that day's demand.
+  - *Exact oracle availability (`SP1`, `SP3`, `SP4`):* The true transition model is known to the evaluator so exact regret can be computed without simulation noise.
+- **Rejected alternative split:** I considered splitting the project *by route end-to-end* (implementing and running all baseline, fixed-fee, and budget experiments for Sweep first, then all experiments for Value Iteration, then all for Q-learning, and combining tables at the end). I rejected this split because it duplicates the experimental harness (`K` sweeps, seed loops, budget loops) three times, increases the risk of mismatched parameters or seeds across routes, and hides side-by-side regret trade-offs until the very end.
+- **Most damaging assumption if wrong:** *Stationary demand and known transition probabilities (`SP1` / `SP2b`).* If real shop demand shifted seasonally or `p_next` were misspecified, Value Iteration would compute an "optimal" policy for the wrong model with zero awareness of the mismatch, whereas model-free Q-learning could adapt from live experience.
